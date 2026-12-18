@@ -13,6 +13,8 @@ All notable changes to Prism are documented here. Format follows
 
 ### Fixed
 
+- `finalize-macos-notarization.yml` now preflights the draft-release queue and Apple signing secrets on `ubuntu-latest`, only acquiring a `macos-latest` runner when work is actually queued and credentials are present (eliminates runner-acquisition timeout failures on idle scheduled runs).
+- Updated `react-router-dom` / `react-router` (`7.18.1` → `7.18.8`, resolving GHSA-x8j4-g9rr-8j87, GHSA-qwww-vcr4-c8h2, GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj) and `cross-spawn` (`7.0.6` → `7.1.2`, resolving GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh, GHSA-ghv9-86vm-4v8m, with `^7.1.1` floor in `pnpm-workspace.yaml`).
 - Streaming-hot-loop fixes (via agy `gemini-3.8-flash-high` + `frontend-patterns` + `security-review`): `splitReview` now keeps the O(1) fast path until the ````review` fence actually closes (no backtracking regex on every token), builds the clean text from match indices instead of a second regex pass, uses `Set` for level/check lookups, and `stripEchoedPrompt` bails out on first-char mismatch instead of scanning O(len²) per token (#77 follow-up).
 - Linux WebKit DMABUF freeze (#77): the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK init when on Linux (user override wins); new Rust unit test pins the default.
 - AppImage restored on Linux (capped by upstream `tauri#8929`): new `scripts/release/build-appimage.sh` builds the `.deb` into an AppImage via `appimagetool`, and CI builds + attaches it on tags; `build.yml` matrix is now **Linux → Windows → macOS** with macOS explicitly marked unverified (no signing secrets).

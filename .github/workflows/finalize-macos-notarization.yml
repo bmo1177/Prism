@@ -5,9 +5,10 @@ name: finalize macOS notarization
 # `.submitted.dmg`, and a `.submitted.dmg` becomes the published `.dmg`.
 #
 # Order matters here. A run with nothing queued is green, and unconfigured
-# Apple credentials are a warning rather than a failure. Checking credentials
-# before the queue is what made a 30-minute cron produce 775 consecutive red
-# runs while the repository had no Apple secrets at all.
+# Apple credentials are a warning rather than a failure. Preflighting the
+# queue and credentials on `ubuntu-latest` avoids acquiring scarce `macos-latest`
+# arm64 runners (which otherwise time out on runner acquisition) until there is
+# actual notarization work ready to run.
 
 on:
   workflow_dispatch:
@@ -24,9 +25,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  finalize:
-    runs-on: macos-latest
-    timeout-minutes: 45
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.credentials.outputs.ready || 'false' }}
+      queue: ${{ steps.queue.outputs.queue }}
     env:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -35,14 +39,7 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Only a fallback for the shared finalize script, which waits on the app
-      # ticket itself. The queue path below validates that ticket first, so
-      # this budget is normally never spent.
-      MACOS_NOTARIZATION_TIMEOUT_SECONDS: 600
-      MACOS_NOTARIZATION_POLL_SECONDS: 30
     steps:
-      - uses: actions/checkout@v4
-
       - name: Collect the macOS notarization queue
         id: queue
         shell: bash
@@ -77,11 +74,13 @@ jobs:
           if [ "$pending" -eq 0 ]; then
             echo "No macOS notarization work is waiting in draft releases."
             echo "queued=false" >> "$GITHUB_OUTPUT"
+            echo "queue=[]" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "queued=true" >> "$GITHUB_OUTPUT"
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
+          echo "queue=$(jq -c . "$queue_path")" >> "$GITHUB_OUTPUT"
           {
             echo "## macOS notarization queue"
             echo
@@ -112,11 +111,34 @@ jobs:
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
+  finalize:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Only a fallback for the shared finalize script, which waits on the app
+      # ticket itself. The queue path below validates that ticket first, so
+      # this budget is normally never spent.
+      MACOS_NOTARIZATION_TIMEOUT_SECONDS: 600
+      MACOS_NOTARIZATION_POLL_SECONDS: 30
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Advance macOS notarization queues
         id: finalize
-        if: steps.credentials.outputs.ready == 'true'
         shell: bash
+        env:
+          QUEUE_JSON: ${{ needs.check.outputs.queue }}
         run: |
+          printf '%s\n' "$QUEUE_JSON" > "$RUNNER_TEMP/notarization-queue.json"
           output_dir="$RUNNER_TEMP/finalized-macos"
           produced=false
           failed=0

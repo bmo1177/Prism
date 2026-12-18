@@ -33,3 +33,7 @@ overrides:
   # dependency at the patched 4.x release. Drop once eslint 9 / a modern
   # vitest stop depending on the 4.x line.
   js-yaml: ^4.3.2
+  # GHSA-w3gc-668g-rf8f (HIGH), GHSA-m6qr-m48x-3xhh (HIGH), GHSA-ghv9-86vm-4v8m
+  # (CRITICAL): Windows command/argument injection in cross-spawn < 7.1.1,
+  # pulled by dev-only eslint@8.57.1. Drop once eslint upgrades past 7.x.
+  "cross-spawn@7": ^7.1.1
